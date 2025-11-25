@@ -1,0 +1,152 @@
+from flask import Flask, request
+import sqlite3
+import requests
+
+app = Flask(__name__)
+
+API_URL = "https://legendxdata.site/Api/simdata.php?phone="
+
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html>
+<head>
+<title>Black Killer Database</title>
+<style>
+body {
+    background:black;
+    color:white;
+    font-family: Arial;
+    text-align:center;
+}
+.header {
+    font-size:32px;
+    padding:20px;
+    font-weight:bold;
+    text-shadow:0 0 20px red;
+}
+.box {
+    background:#111;
+    padding:20px;
+    border-radius:10px;
+    width:80%;
+    margin:auto;
+    box-shadow:0 0 15px red;
+}
+input {
+    width:70%;
+    padding:10px;
+    background:black;
+    color:white;
+    border:1px solid red;
+    border-radius:6px;
+}
+button {
+    padding:10px 20px;
+    background:red;
+    border:none;
+    color:black;
+    font-weight:bold;
+    border-radius:6px;
+    cursor:pointer;
+}
+.result-box, .history {
+    margin-top:20px;
+    background:#111;
+    padding:20px;
+    border-radius:10px;
+}
+.item {
+    text-align:left;
+    padding:10px;
+    background:#222;
+    margin-bottom:10px;
+    border-left:4px solid red;
+}
+</style>
+</head>
+<body>
+
+<div class="header">BLACK KILLER DATABASE</div>
+
+<div class="box">
+<form method="POST" action="/">
+<input type="text" name="number" placeholder="Enter Number" required>
+<button type="submit">Fetch</button>
+</form>
+</div>
+
+{result_section}
+
+<h2>Saved Records</h2>
+
+<div class="history">
+{history_section}
+</div>
+
+</body>
+</html>
+"""
+
+def init_db():
+    conn = sqlite3.connect("killer.db")
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS simdata(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            number TEXT,
+            response TEXT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    conn.commit()
+    conn.close()
+
+def save_to_db(number, response):
+    conn = sqlite3.connect("killer.db")
+    cur = conn.cursor()
+    cur.execute("INSERT INTO simdata(number, response) VALUES(?, ?)", (number, response))
+    conn.commit()
+    conn.close()
+
+def fetch_history():
+    conn = sqlite3.connect("killer.db")
+    cur = conn.cursor()
+    cur.execute("SELECT id, number, response, timestamp FROM simdata ORDER BY id DESC")
+    rows = cur.fetchall()
+    conn.close()
+    return rows
+
+@app.route("/", methods=["GET", "POST"])
+def home():
+    result_html = ""
+    if request.method == "POST":
+        number = request.form.get("number")
+        response = requests.get(API_URL + number).text
+        save_to_db(number, response)
+        result_html = f"""
+        <div class='result-box'>
+        <h3>API RESULT</h3>
+        <pre>{response}</pre>
+        </div>
+        """
+
+    history = fetch_history()
+    history_html = ""
+    for row in history:
+        history_html += f"""
+        <div class="item">
+        <b>ID:</b> {row[0]}<br>
+        <b>Number:</b> {row[1]}<br>
+        <b>Time:</b> {row[3]}<br>
+        <pre>{row[2]}</pre>
+        </div>
+        """
+
+    final_page = HTML_TEMPLATE.replace("{result_section}", result_html).replace("{history_section}", history_html)
+
+    return final_page
+
+
+if __name__ == "__main__":
+    init_db()
+    app.run(host="0.0.0.0", port=8080)
